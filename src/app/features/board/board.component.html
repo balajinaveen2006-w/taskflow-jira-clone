@@ -1,0 +1,362 @@
+<div class="board-page">
+  <!-- Header -->
+  <div class="board-header">
+    <div>
+      <div class="tf-breadcrumb">
+        <span>Projects</span>
+        <span>/</span>
+        <span>{{ activeProject()?.name }}</span>
+        <span>/</span>
+        <span>Kanban Board</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <h1 class="tf-page-title">{{ activeProject()?.name }} Board</h1>
+        <span class="mono tf-badge tf-badge-brand">{{ activeProject()?.key }}</span>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <button type="button" class="tf-btn tf-btn-secondary tf-btn-sm" (click)="openColumnsModal()">
+        <lucide-icon [img]="ColumnsIcon" [size]="15"></lucide-icon>
+        <span>Customize Columns</span>
+      </button>
+      <button type="button" class="tf-btn tf-btn-secondary tf-btn-sm" (click)="exportProjectTasks()">
+        <lucide-icon [img]="DownloadIcon" [size]="15"></lucide-icon>
+        <span>Export CSV</span>
+      </button>
+      <button
+        type="button"
+        class="tf-btn tf-btn-primary tf-btn-sm"
+        (click)="store.openCreateTaskModal({ presetProjectId: activeProject()?.id })"
+      >
+        <lucide-icon [img]="PlusIcon" [size]="15"></lucide-icon>
+        <span>New Task</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Jira-style Board Filter Bar -->
+  <div class="tf-card board-toolbar">
+    <div class="toolbar-search">
+      <lucide-icon [img]="SearchIcon" [size]="14"></lucide-icon>
+      <input
+        type="text"
+        class="toolbar-input"
+        placeholder="Filter board tasks..."
+        [ngModel]="search()"
+        (ngModelChange)="search.set($event)"
+      />
+    </div>
+
+    <!-- Overlapping User Avatars Filter -->
+    <div class="avatar-filter-group" title="Filter by assignee">
+      @for (u of store.users(); track u.id) {
+        <button
+          type="button"
+          class="avatar-filter-btn"
+          [class.selected]="selectedAssigneeIds().includes(u.id)"
+          (click)="toggleAssigneeFilter(u.id)"
+          [title]="'Filter by ' + u.name"
+        >
+          <tf-avatar [user]="u" [size]="30" />
+        </button>
+      }
+    </div>
+
+    <button
+      type="button"
+      class="tf-btn tf-btn-sm"
+      [class.tf-btn-primary]="onlyMyTasks()"
+      [class.tf-btn-secondary]="!onlyMyTasks()"
+      (click)="onlyMyTasks.set(!onlyMyTasks())"
+    >
+      Only My Tasks
+    </button>
+
+    <select
+      class="tf-select compact-select"
+      [ngModel]="priorityFilter()"
+      (ngModelChange)="priorityFilter.set($event)"
+      aria-label="Filter by priority"
+    >
+      <option value="all">All Priorities</option>
+      <option value="critical">Critical</option>
+      <option value="high">High</option>
+      <option value="medium">Medium</option>
+      <option value="low">Low</option>
+    </select>
+
+    <select
+      class="tf-select compact-select"
+      [ngModel]="dueDateFilter()"
+      (ngModelChange)="dueDateFilter.set($event)"
+      aria-label="Filter by due date"
+    >
+      <option value="all">All Dates</option>
+      <option value="overdue">Overdue</option>
+      <option value="today">Due Today</option>
+      <option value="week">Due This Week</option>
+    </select>
+
+    <select
+      class="tf-select compact-select"
+      [ngModel]="boardSort()"
+      (ngModelChange)="boardSort.set($event)"
+      aria-label="Sort board cards"
+    >
+      <option value="position">Sort: Manual</option>
+      <option value="smart">Sort: Smart Priority</option>
+      <option value="dueDate">Sort: Due Date</option>
+      <option value="priority">Sort: Priority</option>
+    </select>
+
+    @if (hasActiveFilters()) {
+      <button type="button" class="tf-btn tf-btn-ghost tf-btn-sm" (click)="clearFilters()">
+        Clear all
+      </button>
+    }
+  </div>
+
+  <!-- Bulk Action Bar -->
+  @if (selectedTaskIds().length > 0) {
+    <div class="tf-card bulk-bar">
+      <strong>{{ selectedTaskIds().length }} selected</strong>
+      <div class="bulk-controls">
+        <select class="tf-select compact-select" [ngModel]="bulkStatus()" (ngModelChange)="bulkStatus.set($event)">
+          <option value="">Move to status...</option>
+          @for (col of columns(); track col.id) {
+            <option [value]="col.id">{{ col.title }}</option>
+          }
+        </select>
+        <button type="button" class="tf-btn tf-btn-primary tf-btn-sm" [disabled]="!bulkStatus()" (click)="applyBulkStatus()">
+          Apply Status
+        </button>
+
+        <select class="tf-select compact-select" [ngModel]="bulkPriority()" (ngModelChange)="bulkPriority.set($event)">
+          <option value="critical">Critical</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+        <button type="button" class="tf-btn tf-btn-secondary tf-btn-sm" (click)="applyBulkPriority()">
+          Set Priority
+        </button>
+
+        <button type="button" class="tf-btn tf-btn-danger tf-btn-sm" (click)="confirmBulkDeleteOpen.set(true)">
+          <lucide-icon [img]="TrashIcon" [size]="13"></lucide-icon>
+          <span>Delete</span>
+        </button>
+        <button type="button" class="tf-btn tf-btn-ghost tf-btn-sm" (click)="clearSelection()">
+          Cancel
+        </button>
+      </div>
+    </div>
+  }
+
+  <!-- Kanban Columns with CDK Drag & Drop -->
+  <div class="board-columns-scroll" cdkDropListGroup>
+    @for (col of columns(); track col.id) {
+      @let colTasks = getColumnTasks(col.id);
+      @let wipExceeded = col.wipLimit && col.wipLimit > 0 && colTasks.length > col.wipLimit;
+
+      <section class="board-column" [class.wip-exceeded]="wipExceeded">
+        <header class="column-header">
+          <div class="column-title-wrap">
+            <span class="column-dot" [style.backgroundColor]="col.color"></span>
+            <h2 class="column-title">{{ col.title }}</h2>
+            <span class="column-count">{{ colTasks.length }}</span>
+            @if (col.wipLimit && col.wipLimit > 0) {
+              <span class="wip-tag" [class.over]="wipExceeded">WIP {{ col.wipLimit }}</span>
+            }
+          </div>
+          <button
+            type="button"
+            class="tf-icon-btn"
+            (click)="store.openCreateTaskModal({ presetProjectId: activeProject()?.id, presetStatus: col.id })"
+            [title]="'Add task to ' + col.title"
+          >
+            <lucide-icon [img]="PlusIcon" [size]="15"></lucide-icon>
+          </button>
+        </header>
+
+        <div
+          class="board-column-list"
+          cdkDropList
+          [cdkDropListData]="colTasks"
+          (cdkDropListDropped)="onDrop($event, col.id)"
+        >
+          @if (colTasks.length === 0) {
+            <div class="column-empty">Drop tasks here</div>
+          }
+
+          @for (task of colTasks; track task.id) {
+            <article
+              class="board-card"
+              [class.compact]="store.settings().preferences.compactCards"
+              [class.selected]="isSelected(task.id)"
+              [class.overdue-card]="store.isTaskOverdue(task)"
+              cdkDrag
+              [cdkDragData]="task"
+              (click)="store.openEditTaskModal(task.id)"
+            >
+              <div class="card-top">
+                <div class="card-id-row">
+                  <input
+                    type="checkbox"
+                    [checked]="isSelected(task.id)"
+                    (click)="toggleSelection(task.id, $event)"
+                    aria-label="Select task"
+                  />
+                  <span class="type-dot" [class]="'type-' + task.type" [title]="task.type">
+                    <lucide-icon [img]="getTypeIcon(task.type)" [size]="12"></lucide-icon>
+                  </span>
+                  <span class="mono card-id">{{ task.id }}</span>
+                </div>
+
+                @if (store.getSmartUrgencyLabel(task); as urgency) {
+                  <span
+                    class="urgency-pill"
+                    [class.overdue]="urgency === 'Overdue'"
+                    [class.today]="urgency === 'Due Today'"
+                  >
+                    {{ urgency }}
+                  </span>
+                }
+              </div>
+
+              <h3 class="card-title">{{ task.title }}</h3>
+
+              @if (!store.settings().preferences.compactCards && task.description) {
+                <p class="card-preview">{{ task.description }}</p>
+              }
+
+              @if (task.labels.length > 0) {
+                <div class="card-labels">
+                  @for (lbl of task.labels.slice(0, 3); track lbl) {
+                    <span class="card-label">{{ lbl }}</span>
+                  }
+                </div>
+              }
+
+              <div class="card-footer">
+                <div class="card-footer-left">
+                  <tf-priority-badge [priority]="task.priority" />
+                  @if (task.dueDate) {
+                    <span
+                      class="card-due mono"
+                      [class.overdue]="store.isTaskOverdue(task)"
+                      title="Due date"
+                    >
+                      <lucide-icon [img]="CalendarIcon" [size]="11"></lucide-icon>
+                      {{ task.dueDate.slice(5) }}
+                    </span>
+                  }
+                </div>
+
+                <div class="card-footer-right">
+                  @if (task.comments.length > 0) {
+                    <span class="meta-count" title="Comments">
+                      <lucide-icon [img]="CommentIcon" [size]="12"></lucide-icon>
+                      {{ task.comments.length }}
+                    </span>
+                  }
+                  @if (task.attachments.length > 0) {
+                    <span class="meta-count" title="Attachments">
+                      <lucide-icon [img]="ClipIcon" [size]="12"></lucide-icon>
+                      {{ task.attachments.length }}
+                    </span>
+                  }
+                  <tf-avatar [user]="store.getUserById(task.assigneeId)" [size]="24" />
+                </div>
+              </div>
+            </article>
+          }
+        </div>
+
+        <button
+          type="button"
+          class="column-add-btn"
+          (click)="store.openCreateTaskModal({ presetProjectId: activeProject()?.id, presetStatus: col.id })"
+        >
+          <lucide-icon [img]="PlusIcon" [size]="14"></lucide-icon>
+          <span>Add Task</span>
+        </button>
+      </section>
+    }
+  </div>
+</div>
+
+<!-- Customize Columns Modal -->
+@if (columnsModalOpen()) {
+  <div class="tf-modal-backdrop" (click)="columnsModalOpen.set(false)">
+    <div class="tf-modal" style="max-width: 560px;" (click)="$event.stopPropagation()">
+      <div class="tf-modal-header">
+        <h3 style="margin: 0; font-size: 16px;">Customize Kanban Columns</h3>
+        <button type="button" class="tf-icon-btn" (click)="columnsModalOpen.set(false)">
+          <lucide-icon [img]="XIcon" [size]="16"></lucide-icon>
+        </button>
+      </div>
+      <div class="tf-modal-body" style="display: flex; flex-direction: column; gap: 10px;">
+        @for (col of editableColumns(); track col.id; let i = $index) {
+          <div class="col-editor-row">
+            <input type="color" [(ngModel)]="col.color" style="width: 32px; height: 32px; border: none; background: transparent; cursor: pointer;" />
+            <input type="text" class="tf-input" [(ngModel)]="col.title" style="flex: 1;" />
+            <input
+              type="number"
+              class="tf-input"
+              [(ngModel)]="col.wipLimit"
+              min="0"
+              max="50"
+              style="width: 78px;"
+              title="WIP Limit (0 = unlimited)"
+              placeholder="WIP"
+            />
+            <button type="button" class="tf-icon-btn" (click)="moveColumn(i, -1)" [disabled]="i === 0">
+              <lucide-icon [img]="UpIcon" [size]="14"></lucide-icon>
+            </button>
+            <button type="button" class="tf-icon-btn" (click)="moveColumn(i, 1)" [disabled]="i === editableColumns().length - 1">
+              <lucide-icon [img]="DownIcon" [size]="14"></lucide-icon>
+            </button>
+            <button
+              type="button"
+              class="tf-icon-btn"
+              style="color: var(--danger);"
+              (click)="removeColumn(col.id)"
+              [disabled]="col.id === 'DONE' || col.id === 'BACKLOG'"
+            >
+              <lucide-icon [img]="TrashIcon" [size]="14"></lucide-icon>
+            </button>
+          </div>
+        }
+
+        <div style="display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border-subtle);">
+          <input type="color" [ngModel]="newColumnColor()" (ngModelChange)="newColumnColor.set($event)" style="width: 34px; height: 34px; border: none; background: transparent;" />
+          <input
+            type="text"
+            class="tf-input"
+            placeholder="New column name (e.g. QA TESTING)..."
+            [ngModel]="newColumnTitle()"
+            (ngModelChange)="newColumnTitle.set($event)"
+            (keydown.enter)="addColumn()"
+          />
+          <button type="button" class="tf-btn tf-btn-secondary tf-btn-sm" (click)="addColumn()">
+            Add Column
+          </button>
+        </div>
+      </div>
+      <div class="tf-modal-footer">
+        <button type="button" class="tf-btn tf-btn-secondary" (click)="columnsModalOpen.set(false)">Cancel</button>
+        <button type="button" class="tf-btn tf-btn-primary" (click)="saveColumns()">Save Columns</button>
+      </div>
+    </div>
+  </div>
+}
+
+<tf-confirm-dialog
+  [open]="confirmBulkDeleteOpen()"
+  title="Delete Selected Tasks"
+  [message]="'Delete ' + selectedTaskIds().length + ' selected tasks? This cannot be undone.'"
+  confirmLabel="Delete Tasks"
+  (confirmed)="confirmBulkDelete()"
+  (cancelled)="confirmBulkDeleteOpen.set(false)"
+/>

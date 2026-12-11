@@ -1,0 +1,367 @@
+@if (store.taskModalRequest(); as req) {
+  <div class="tf-modal-backdrop" (click)="close()">
+    <div class="tf-modal task-modal" (click)="$event.stopPropagation()">
+      <!-- Header -->
+      <div class="tf-modal-header">
+        <div class="task-header-left">
+          <span class="type-pill" [class]="'type-' + form.controls.type.value">
+            <lucide-icon [img]="getTypeIcon(form.controls.type.value)" [size]="14"></lucide-icon>
+            <span style="text-transform: uppercase;">{{ form.controls.type.value }}</span>
+          </span>
+          @if (currentTask(); as task) {
+            <span class="mono task-key">{{ task.id }}</span>
+            <tf-status-badge [status]="form.controls.status.value" />
+            <tf-priority-badge [priority]="form.controls.priority.value" />
+          } @else {
+            <h3 style="margin: 0; font-size: 16px;">Create New Task</h3>
+          }
+        </div>
+
+        <div class="task-header-actions">
+          @if (currentTask()) {
+            <button
+              type="button"
+              class="tf-btn tf-btn-ghost tf-btn-sm"
+              (click)="duplicateCurrentTask()"
+              title="Duplicate task"
+            >
+              <lucide-icon [img]="CopyIcon" [size]="14"></lucide-icon>
+              <span>Duplicate</span>
+            </button>
+            <button
+              type="button"
+              class="tf-btn tf-btn-ghost tf-btn-sm"
+              style="color: var(--danger);"
+              (click)="requestDelete()"
+              title="Delete task"
+            >
+              <lucide-icon [img]="TrashIcon" [size]="14"></lucide-icon>
+              <span>Delete</span>
+            </button>
+          }
+          <button type="button" class="tf-icon-btn" (click)="close()" aria-label="Close dialog">
+            <lucide-icon [img]="XIcon" [size]="18"></lucide-icon>
+          </button>
+        </div>
+      </div>
+
+      <!-- Body -->
+      <form [formGroup]="form" (ngSubmit)="save()" class="task-modal-form">
+        <div class="task-modal-grid">
+          <!-- Left Pane: Core Details, Attachments, Comments/Activity -->
+          <div class="task-main-pane">
+            @if (currentTask(); as task) {
+              @if (store.isTaskOverdue(task)) {
+                <div class="overdue-alert">
+                  <lucide-icon [img]="AlertIcon" [size]="16"></lucide-icon>
+                  <span>This task is <strong>overdue</strong> (Due {{ task.dueDate }}). Update status or adjust due date.</span>
+                </div>
+              }
+            }
+
+            <div class="tf-field">
+              <label class="tf-label">Task Title *</label>
+              <input
+                class="tf-input task-title-input"
+                formControlName="title"
+                placeholder="Enter a clear, actionable task title..."
+              />
+              @if (form.controls.title.touched && form.controls.title.invalid) {
+                <span class="tf-error-text">Task title is required (min 3 characters).</span>
+              }
+            </div>
+
+            <div class="tf-field">
+              <label class="tf-label">Description</label>
+              <textarea
+                class="tf-textarea"
+                rows="4"
+                formControlName="description"
+                placeholder="Add acceptance criteria, technical context, or reproduction steps..."
+              ></textarea>
+            </div>
+
+            <!-- Labels -->
+            <div class="tf-field">
+              <label class="tf-label">Labels</label>
+              <div class="labels-wrap">
+                @for (lbl of labels(); track lbl) {
+                  <span class="tf-badge tf-badge-brand">
+                    <lucide-icon [img]="TagIcon" [size]="11"></lucide-icon>
+                    {{ lbl }}
+                    <button type="button" class="chip-remove" (click)="removeLabel(lbl)">×</button>
+                  </span>
+                }
+                <div class="label-input-row">
+                  <input
+                    type="text"
+                    class="tf-input"
+                    style="max-width: 170px; padding: 4px 8px; font-size: 12px;"
+                    placeholder="Add label..."
+                    [ngModel]="newLabel()"
+                    [ngModelOptions]="{ standalone: true }"
+                    (ngModelChange)="newLabel.set($event)"
+                    (keydown.enter)="$event.preventDefault(); addLabel()"
+                  />
+                  <button type="button" class="tf-btn tf-btn-secondary tf-btn-sm" (click)="addLabel()">
+                    Add
+                  </button>
+                </div>
+              </div>
+              <div class="quick-labels">
+                @for (ql of quickLabels; track ql) {
+                  @if (!labels().includes(ql)) {
+                    <button type="button" class="quick-label-btn" (click)="addLabel(ql)">+ {{ ql }}</button>
+                  }
+                }
+              </div>
+            </div>
+
+            @if (currentTask(); as task) {
+              <!-- Attachments Metadata -->
+              <div class="section-box">
+                <div class="section-box-header">
+                  <span class="tf-label" style="display: flex; align-items: center; gap: 6px;">
+                    <lucide-icon [img]="ClipIcon" [size]="14"></lucide-icon>
+                    Attachments ({{ task.attachments.length }})
+                  </span>
+                  <label class="tf-btn tf-btn-secondary tf-btn-sm" style="cursor: pointer;">
+                    <lucide-icon [img]="PlusIcon" [size]="13"></lucide-icon>
+                    Attach File
+                    <input type="file" style="display: none;" (change)="onFileSelected($event)" />
+                  </label>
+                </div>
+
+                @if (task.attachments.length > 0) {
+                  <div class="attachments-list">
+                    @for (att of task.attachments; track att.id) {
+                      <div class="attachment-item">
+                        <div class="att-info">
+                          <lucide-icon [img]="ClipIcon" [size]="13"></lucide-icon>
+                          <span class="att-name">{{ att.name }}</span>
+                          <span class="att-size">{{ att.size }}</span>
+                        </div>
+                        <button
+                          type="button"
+                          class="tf-icon-btn"
+                          (click)="store.removeAttachmentMeta(task.id, att.id)"
+                          title="Remove attachment"
+                        >
+                          <lucide-icon [img]="XIcon" [size]="13"></lucide-icon>
+                        </button>
+                      </div>
+                    }
+                  </div>
+                } @else {
+                  <div class="muted-hint">No attachments added. Attach a file or enter metadata below.</div>
+                }
+
+                <div class="att-quick-add">
+                  <input
+                    type="text"
+                    class="tf-input"
+                    style="padding: 5px 9px; font-size: 12px;"
+                    placeholder="Add attachment filename (e.g. architecture-spec.pdf)..."
+                    [ngModel]="newAttachmentName()"
+                    [ngModelOptions]="{ standalone: true }"
+                    (ngModelChange)="newAttachmentName.set($event)"
+                    (keydown.enter)="$event.preventDefault(); addAttachment()"
+                  />
+                  <button type="button" class="tf-btn tf-btn-secondary tf-btn-sm" (click)="addAttachment()">
+                    Add
+                  </button>
+                </div>
+              </div>
+
+              <!-- Comments & Activity Timeline -->
+              <div class="section-box">
+                <div class="tabs-bar">
+                  <button
+                    type="button"
+                    class="tab-btn"
+                    [class.active]="activeTab() === 'comments'"
+                    (click)="activeTab.set('comments')"
+                  >
+                    <lucide-icon [img]="CommentIcon" [size]="14"></lucide-icon>
+                    Comments ({{ task.comments.length }})
+                  </button>
+                  <button
+                    type="button"
+                    class="tab-btn"
+                    [class.active]="activeTab() === 'activity'"
+                    (click)="activeTab.set('activity')"
+                  >
+                    <lucide-icon [img]="ClockIcon" [size]="14"></lucide-icon>
+                    Activity Timeline ({{ taskActivities().length }})
+                  </button>
+                </div>
+
+                @if (activeTab() === 'comments') {
+                  <div class="comment-composer">
+                    <textarea
+                      class="tf-textarea"
+                      rows="2"
+                      placeholder="Write a comment..."
+                      [ngModel]="newComment()"
+                      [ngModelOptions]="{ standalone: true }"
+                      (ngModelChange)="newComment.set($event)"
+                    ></textarea>
+                    <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+                      <button
+                        type="button"
+                        class="tf-btn tf-btn-primary tf-btn-sm"
+                        [disabled]="!newComment().trim()"
+                        (click)="submitComment()"
+                      >
+                        <lucide-icon [img]="SendIcon" [size]="13"></lucide-icon>
+                        Post Comment
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="comments-list">
+                    @if (task.comments.length === 0) {
+                      <div class="muted-hint">No comments yet. Start the discussion above.</div>
+                    } @else {
+                      @for (cmt of task.comments; track cmt.id) {
+                        <div class="comment-card">
+                          <tf-avatar [user]="store.getUserById(cmt.authorId)" [size]="28" />
+                          <div class="comment-body">
+                            <div class="comment-meta">
+                              <strong>{{ store.getUserName(cmt.authorId) }}</strong>
+                              <span>{{ cmt.createdAt | relativeTime }}</span>
+                            </div>
+                            <p class="comment-text">{{ cmt.message }}</p>
+                          </div>
+                        </div>
+                      }
+                    }
+                  </div>
+                } @else {
+                  <div class="activity-list">
+                    @if (taskActivities().length === 0) {
+                      <div class="muted-hint">No activity recorded for this task yet.</div>
+                    } @else {
+                      @for (act of taskActivities(); track act.id) {
+                        <div class="activity-row">
+                          <tf-avatar [user]="store.getUserById(act.userId)" [size]="24" />
+                          <div class="activity-content">
+                            <div class="activity-desc">{{ act.description }}</div>
+                            <div class="activity-time">
+                              {{ store.getUserName(act.userId) }} · {{ act.timestamp | relativeTime }}
+                            </div>
+                          </div>
+                        </div>
+                      }
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </div>
+
+          <!-- Right Pane: Metadata & Fields -->
+          <div class="task-side-pane">
+            <div class="tf-field">
+              <label class="tf-label">Project *</label>
+              <select class="tf-select" formControlName="projectId">
+                @for (p of store.projects(); track p.id) {
+                  <option [value]="p.id">{{ p.key }} — {{ p.name }}</option>
+                }
+              </select>
+            </div>
+
+            <div class="two-col">
+              <div class="tf-field">
+                <label class="tf-label">Issue Type</label>
+                <select class="tf-select" formControlName="type">
+                  @for (t of types; track t.value) {
+                    <option [value]="t.value">{{ t.label }}</option>
+                  }
+                </select>
+              </div>
+
+              <div class="tf-field">
+                <label class="tf-label">Status *</label>
+                <select class="tf-select" formControlName="status">
+                  @for (col of availableColumns(); track col.id) {
+                    <option [value]="col.id">{{ col.title }}</option>
+                  }
+                </select>
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div class="tf-field">
+                <label class="tf-label">Priority *</label>
+                <select class="tf-select" formControlName="priority">
+                  @for (p of priorities; track p) {
+                    <option [value]="p">{{ p | titlecase }}</option>
+                  }
+                </select>
+              </div>
+
+              <div class="tf-field">
+                <label class="tf-label">Est. Effort (hrs)</label>
+                <input type="number" min="0" max="200" class="tf-input" formControlName="estimatedEffort" />
+              </div>
+            </div>
+
+            <div class="tf-field">
+              <label class="tf-label">Assignee</label>
+              <select class="tf-select" formControlName="assigneeId">
+                <option value="">Unassigned</option>
+                @for (u of store.users(); track u.id) {
+                  <option [value]="u.id">{{ u.name }} ({{ u.role }})</option>
+                }
+              </select>
+            </div>
+
+            <div class="tf-field">
+              <label class="tf-label">Reporter</label>
+              <select class="tf-select" formControlName="reporterId">
+                @for (u of store.users(); track u.id) {
+                  <option [value]="u.id">{{ u.name }}</option>
+                }
+              </select>
+            </div>
+
+            <div class="two-col">
+              <div class="tf-field">
+                <label class="tf-label">Start Date</label>
+                <input type="date" class="tf-input" formControlName="startDate" />
+              </div>
+              <div class="tf-field">
+                <label class="tf-label">Due Date</label>
+                <input type="date" class="tf-input" formControlName="dueDate" />
+              </div>
+            </div>
+
+            @if (currentTask(); as task) {
+              <div class="timestamps-box">
+                <div><span>Created:</span> {{ task.createdAt | relativeTime }}</div>
+                <div><span>Updated:</span> {{ task.updatedAt | relativeTime }}</div>
+              </div>
+            }
+          </div>
+        </div>
+
+        <div class="tf-modal-footer">
+          <button type="button" class="tf-btn tf-btn-secondary" (click)="close()">Cancel</button>
+          <button type="submit" class="tf-btn tf-btn-primary">
+            {{ req.mode === 'edit' ? 'Save Changes' : 'Create Task' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <tf-confirm-dialog
+    [open]="confirmDeleteOpen()"
+    title="Delete Task"
+    [message]="'Delete ' + (currentTask()?.id || '') + '? This action cannot be undone.'"
+    confirmLabel="Delete Task"
+    (confirmed)="confirmDelete()"
+    (cancelled)="confirmDeleteOpen.set(false)"
+  />
+}

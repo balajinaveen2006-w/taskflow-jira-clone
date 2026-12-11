@@ -1,0 +1,230 @@
+<div class="shell-root" [class.sidebar-collapsed]="sidebarCollapsed()">
+  <!-- Jira-inspired Left Icon Rail -->
+  <aside class="icon-rail" aria-label="Quick actions">
+    <a routerLink="/dashboard" class="rail-brand" title="TASKFLOW Home">
+      <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <rect width="28" height="28" rx="7" fill="white" fill-opacity="0.18" />
+        <path d="M7 9.5L13 15.5L21 7.5" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M7 16.5L13 21.5L21 14" stroke="#93C5FD" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </a>
+
+    <button
+      type="button"
+      class="rail-btn"
+      (click)="store.openSearchDrawer()"
+      title="Global Search ( / )"
+    >
+      <lucide-icon [img]="SearchIcon" [size]="19"></lucide-icon>
+    </button>
+
+    <button
+      type="button"
+      class="rail-btn rail-btn-accent"
+      (click)="store.openCreateTaskModal()"
+      title="Create Task ( N )"
+    >
+      <lucide-icon [img]="PlusIcon" [size]="20"></lucide-icon>
+    </button>
+
+    <div class="rail-spacer"></div>
+
+    <button
+      type="button"
+      class="rail-btn"
+      (click)="shortcuts.openModal()"
+      title="Keyboard Shortcuts ( ? )"
+    >
+      <lucide-icon [img]="KeyboardIcon" [size]="18"></lucide-icon>
+    </button>
+
+    <button
+      type="button"
+      class="rail-btn"
+      (click)="toggleTheme()"
+      [title]="theme.theme() === 'dark' ? 'Switch to Light Mode ( T )' : 'Switch to Dark Mode ( T )'"
+    >
+      <lucide-icon [img]="theme.theme() === 'dark' ? SunIcon : MoonIcon" [size]="18"></lucide-icon>
+    </button>
+
+    <button
+      type="button"
+      class="rail-btn rail-notif"
+      (click)="goToNotifications()"
+      title="Notifications"
+    >
+      <lucide-icon [img]="BellIcon" [size]="18"></lucide-icon>
+      @if (store.unreadNotificationCount() > 0) {
+        <span class="rail-badge">{{ store.unreadNotificationCount() }}</span>
+      }
+    </button>
+
+    <a routerLink="/settings" class="rail-avatar-link" title="Profile & Settings">
+      <tf-avatar [user]="auth.currentUser()" [size]="30" />
+    </a>
+  </aside>
+
+  <!-- Mobile Backdrop -->
+  @if (mobileMenuOpen()) {
+    <div class="mobile-backdrop" (click)="closeMobileMenu()"></div>
+  }
+
+  <!-- Collapsible Project Sidebar -->
+  <aside class="project-sidebar" [class.mobile-open]="mobileMenuOpen()">
+    <div class="sidebar-brand-row">
+      <div>
+        <div class="brand-name">TASKFLOW</div>
+        <div class="brand-tag">Smart Project Management</div>
+      </div>
+      <button
+        type="button"
+        class="tf-icon-btn desktop-only"
+        (click)="sidebarCollapsed.set(!sidebarCollapsed())"
+        title="Collapse sidebar"
+      >
+        <lucide-icon [img]="CollapseIcon" [size]="16"></lucide-icon>
+      </button>
+    </div>
+
+    <!-- Active Project Switcher -->
+    <div class="project-switcher">
+      <div class="switcher-header">
+        <span>Active Project</span>
+        <button type="button" class="new-proj-btn" (click)="store.openProjectModal()">+ New</button>
+      </div>
+      <select
+        class="tf-select"
+        [value]="store.activeProjectId()"
+        (change)="onProjectChange($event)"
+        aria-label="Select active project"
+      >
+        @for (proj of store.projects(); track proj.id) {
+          <option [value]="proj.id">{{ proj.key }} · {{ proj.name }}</option>
+        }
+      </select>
+
+      @if (store.activeProject(); as ap) {
+        @let summary = store.getProjectSummary(ap);
+        <div class="project-mini-stats">
+          <div class="mini-stat-row">
+            <span>Progress</span>
+            <strong>{{ summary.completionPercent }}%</strong>
+          </div>
+          <div class="tf-progress-track">
+            <div
+              class="tf-progress-fill"
+              [style.width.%]="summary.completionPercent"
+              [style.backgroundColor]="ap.color"
+            ></div>
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Navigation Links -->
+    <nav class="sidebar-nav" aria-label="Main navigation">
+      @for (item of navItems; track item.path) {
+        <a
+          [routerLink]="item.path"
+          routerLinkActive="active"
+          class="nav-link"
+          (click)="closeMobileMenu()"
+        >
+          <lucide-icon [img]="item.icon" [size]="17"></lucide-icon>
+          <span class="nav-label">{{ item.label }}</span>
+          @if (item.showBadge && store.unreadNotificationCount() > 0) {
+            <span class="nav-badge">{{ store.unreadNotificationCount() }}</span>
+          }
+        </a>
+      }
+    </nav>
+
+    <!-- User Footer -->
+    <div class="sidebar-footer">
+      <div class="user-card">
+        <tf-avatar [user]="auth.currentUser()" [size]="32" />
+        <div class="user-meta">
+          <div class="user-name">{{ auth.currentUser()?.name }}</div>
+          <div class="user-role">{{ auth.currentUser()?.role }} · Demo</div>
+        </div>
+        <button type="button" class="tf-icon-btn" (click)="logout()" title="Logout">
+          <lucide-icon [img]="LogOutIcon" [size]="16"></lucide-icon>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button
+          type="button"
+          class="tf-icon-btn mobile-only"
+          (click)="mobileMenuOpen.set(!mobileMenuOpen())"
+          aria-label="Open menu"
+        >
+          <lucide-icon [img]="MenuIcon" [size]="19"></lucide-icon>
+        </button>
+
+        @if (sidebarCollapsed()) {
+          <button
+            type="button"
+            class="tf-icon-btn desktop-only"
+            (click)="sidebarCollapsed.set(false)"
+            title="Expand sidebar"
+          >
+            <lucide-icon [img]="ExpandIcon" [size]="17"></lucide-icon>
+          </button>
+        }
+
+        <button type="button" class="topbar-search" (click)="store.openSearchDrawer()">
+          <lucide-icon [img]="SearchIcon" [size]="15"></lucide-icon>
+          <span>Search tasks, IDs, labels...</span>
+          <kbd>/</kbd>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <button
+          type="button"
+          class="tf-btn tf-btn-primary tf-btn-sm"
+          (click)="store.openCreateTaskModal()"
+        >
+          <lucide-icon [img]="PlusIcon" [size]="15"></lucide-icon>
+          <span>Create Task</span>
+        </button>
+
+        <button
+          type="button"
+          class="tf-icon-btn"
+          (click)="toggleTheme()"
+          title="Toggle Theme"
+        >
+          <lucide-icon [img]="theme.theme() === 'dark' ? SunIcon : MoonIcon" [size]="17"></lucide-icon>
+        </button>
+
+        <a routerLink="/notifications" class="tf-icon-btn notif-top-btn" title="Notifications">
+          <lucide-icon [img]="BellIcon" [size]="17"></lucide-icon>
+          @if (store.unreadNotificationCount() > 0) {
+            <span class="top-dot"></span>
+          }
+        </a>
+
+        <button type="button" class="tf-btn tf-btn-ghost tf-btn-sm desktop-only" (click)="logout()">
+          <lucide-icon [img]="LogOutIcon" [size]="14"></lucide-icon>
+          <span>Logout</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace-content">
+      <router-outlet />
+    </main>
+  </div>
+</div>
+
+<tf-task-modal />
+<tf-project-modal />
+<tf-search-drawer />
+<tf-shortcuts-modal />
